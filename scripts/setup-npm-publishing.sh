@@ -217,8 +217,9 @@ for name in "${trust_names[@]}"; do
     info "$name: already trusted"
     continue
   fi
+  # Not silenced: npm may ask you to approve the change in your browser (two-factor).
   npm_ trust github "$name" --file="$WORKFLOW" --repository="$REPO" \
-    --environment="$ENVIRONMENT" --allow-publish=true --yes=true >/dev/null
+    --environment="$ENVIRONMENT" --allow-publish=true --yes=true
   info "$name: trusted"
 done
 
