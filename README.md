@@ -26,7 +26,7 @@ tests against a pinned copy of that fixture, so a change to it is a protocol cha
 
 ## Development
 
-Requires Node.js 22, Python 3.9+, Go 1.23+ and JDK 17.
+Requires Node.js 22, Python 3.10+, Go 1.23+ and JDK 17.
 
 ```bash
 npm ci
