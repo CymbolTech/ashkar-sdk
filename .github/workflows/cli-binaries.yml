@@ -64,7 +64,7 @@ jobs:
         if: contains(matrix.target, 'musl')
         run: |
           file target/${{ matrix.target }}/release/ashkar
-          file target/${{ matrix.target }}/release/ashkar | grep -q 'statically linked'
+          file target/${{ matrix.target }}/release/ashkar | grep -qE 'statically linked|static-pie linked'
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.platform }}
