@@ -1,6 +1,7 @@
 name: Release npm package
 
-# Push a tag named <short-name>@<version>, e.g. browser@0.1.2.
+# Push a tag named <short-name>@<version>, e.g. browser@0.1.2. A cli@<version> tag builds the
+# `ashkar` binaries and publishes @ashkarhq/cli with its five platform packages.
 on:
   push:
     tags:
@@ -11,6 +12,7 @@ on:
       - "node@*"
       - "express@*"
       - "nestjs@*"
+      - "cli@*"
 
 permissions:
   contents: read
@@ -22,6 +24,7 @@ concurrency:
 
 jobs:
   publish:
+    if: ${{ !startsWith(github.ref_name, 'cli@') }}
     runs-on: ubuntu-latest
     environment: npm
     steps:
@@ -77,3 +80,59 @@ jobs:
             *-*) npm publish --provenance --access public --tag next ;;
             *)   npm publish --provenance --access public ;;
           esac
+
+  cli-binaries:
+    if: ${{ startsWith(github.ref_name, 'cli@') }}
+    uses: ./.github/workflows/cli-binaries.yml
+
+  cli-publish:
+    needs: cli-binaries
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#cli@}"
+          manifest="$(node -p "require('./packages/cli/package.json').version")"
+          cargo="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/Cargo.toml | head -1)"
+          if [ "$manifest" != "$version" ] || [ "$cargo" != "$version" ]; then
+            echo "::error::Tag $version, package.json $manifest and Cargo.toml $cargo must match"
+            exit 1
+          fi
+
+      - name: Require the tagged commit to be on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: binaries
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+
+      - name: Assemble the packages
+        run: node packages/cli/scripts/assemble.mjs binaries npm-out
+
+      - name: Publish the platform packages, then @ashkarhq/cli
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "${TAG#cli@}" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
+          for dir in npm-out/linux-x64 npm-out/linux-arm64 npm-out/darwin-x64 npm-out/darwin-arm64 npm-out/win32-x64 npm-out/cli; do
+            spec="$(node -p "const p=require('./$dir/package.json'); p.name+'@'+p.version")"
+            # A re-run after a partial publish skips what already went out.
+            if npm view "$spec" version >/dev/null 2>&1; then echo "$spec is already on npm"; continue; fi
+            (cd "$dir" && npm publish --provenance --access public --tag "$dist_tag")
+          done

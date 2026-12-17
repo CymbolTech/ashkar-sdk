@@ -17,7 +17,8 @@
     "verify:python": "nx run-many --target=lint,typecheck,test,build --projects=python-sdk",
     "verify:go": "nx run-many --target=lint,typecheck,test,build --projects=go-sdk",
     "verify:kotlin": "nx run-many --target=lint,typecheck,test,build --projects=kotlin-sdk",
-    "verify": "npm run format:check && npm run verify:js && npm run verify:python && npm run verify:go && npm run verify:kotlin"
+    "verify:cli": "nx run-many --target=lint,typecheck,test,build --projects=cli",
+    "verify": "npm run format:check && npm run verify:js && npm run verify:python && npm run verify:go && npm run verify:kotlin && npm run verify:cli"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

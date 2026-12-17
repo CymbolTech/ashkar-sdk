@@ -1,0 +1,73 @@
+# Builds the `ashkar` binary for every platform @ashkarhq/cli ships, and uploads each as an artifact
+# named cli-<platform>. Called by ci.yml on every change and by release.yml for a cli@ tag; run it by
+# hand (Actions → CLI binaries → Run workflow) to get binaries without releasing.
+name: CLI binaries
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl: one static binary that runs on glibc distributions and on Alpine.
+          - {
+              platform: linux-x64,
+              os: ubuntu-24.04,
+              target: x86_64-unknown-linux-musl,
+              exe: ashkar,
+            }
+          - {
+              platform: linux-arm64,
+              os: ubuntu-24.04-arm,
+              target: aarch64-unknown-linux-musl,
+              exe: ashkar,
+            }
+          - { platform: darwin-x64, os: macos-14, target: x86_64-apple-darwin, exe: ashkar }
+          - { platform: darwin-arm64, os: macos-14, target: aarch64-apple-darwin, exe: ashkar }
+          - {
+              platform: win32-x64,
+              os: windows-2022,
+              target: x86_64-pc-windows-msvc,
+              exe: ashkar.exe,
+            }
+    defaults:
+      run:
+        working-directory: packages/cli
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/cli
+          key: ${{ matrix.target }}
+      - name: Install the musl toolchain
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Run it
+        # x86_64 macOS binaries run under Rosetta on the Apple Silicon runner.
+        run: target/${{ matrix.target }}/release/${{ matrix.exe }} --version
+      - name: Check it is static
+        if: contains(matrix.target, 'musl')
+        run: |
+          file target/${{ matrix.target }}/release/ashkar
+          file target/${{ matrix.target }}/release/ashkar | grep -q 'statically linked'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.platform }}
+          path: packages/cli/target/${{ matrix.target }}/release/${{ matrix.exe }}
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,34 @@
+[package]
+name = "ashkar-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Ashkar command-line tool: device login, project linking, releases, Source Map uploads and CI delivery"
+repository = "https://github.com/CymbolTech/ashkar-sdk"
+publish = false
+
+[[bin]]
+name = "ashkar"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

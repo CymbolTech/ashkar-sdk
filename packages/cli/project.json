@@ -1,0 +1,31 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "cli",
+  "projectType": "application",
+  "sourceRoot": "packages/cli/src",
+  "tags": ["scope:cli", "type:application"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": { "command": "cargo build --release --locked", "cwd": "{projectRoot}" }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": { "command": "cargo check --locked --all-targets", "cwd": "{projectRoot}" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "cargo test --locked && node --test test/",
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

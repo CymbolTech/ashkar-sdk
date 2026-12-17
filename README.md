@@ -1,6 +1,6 @@
 # Ashkar SDKs
 
-Official client SDKs for [Ashkar](https://app.ashkarhq.ir), an Iran-first error, performance and
+Official client SDKs and command-line tool for [Ashkar](https://ashkarhq.ir), an Iran-first error, performance and
 session Replay monitoring platform.
 
 | Package          | Install                                                   | Source                                         |
@@ -15,6 +15,7 @@ session Replay monitoring platform.
 | Python           | not yet published                                         | [`packages/python-sdk`](packages/python-sdk)   |
 | Go               | `go get github.com/CymbolTech/ashkar-sdk/packages/go-sdk` | [`packages/go-sdk`](packages/go-sdk)           |
 | Kotlin / Android | not yet published                                         | [`packages/kotlin-sdk`](packages/kotlin-sdk)   |
+| CLI              | `npx @ashkarhq/cli`                                       | [`packages/cli`](packages/cli)                 |
 
 Each package's README explains setup for that runtime.
 
@@ -26,7 +27,7 @@ tests against a pinned copy of that fixture, so a change to it is a protocol cha
 
 ## Development
 
-Requires Node.js 22, Python 3.10+, Go 1.23+ and JDK 17.
+Requires Node.js 22, Python 3.10+, Go 1.23+, JDK 17 and stable Rust (for the CLI).
 
 ```bash
 npm ci
@@ -54,6 +55,11 @@ builds and tests the package, then publishes it to npm with provenance through n
 publishing, so no npm token is stored in the repository.
 
 Go releases use Go's own tag format: `packages/go-sdk/v0.1.0`.
+
+The CLI is released by a `cli@<version>` tag. Its `package.json` and `Cargo.toml` must both carry
+that version. The workflow builds the `ashkar` binary for Linux (x64, arm64; static musl), macOS
+(x64, arm64) and Windows (x64), publishes one `@ashkarhq/cli-<platform>` package per binary, then
+`@ashkarhq/cli`, which installs the matching one as an optional dependency.
 
 ## License
 

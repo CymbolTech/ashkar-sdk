@@ -1,0 +1,31 @@
+{
+  "name": "@ashkarhq/cli",
+  "version": "0.1.0",
+  "description": "Ashkar command-line tool: releases, Source Map uploads and CI delivery",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://ashkarhq.ir/docs/releases-and-source-maps",
+  "keywords": [
+    "ashkar",
+    "cli",
+    "source-maps",
+    "releases",
+    "error-monitoring",
+    "ci"
+  ],
+  "bin": {
+    "ashkar": "bin/ashkar.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

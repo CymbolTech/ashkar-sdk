@@ -4,7 +4,8 @@
 #   1. Logs in to npmjs.com as an account that can publish @ashkarhq (opens your browser).
 #   2. Shows the email npm publishes on your packages and can change it.
 #   3. Publishes packages that have never been on npm (npm only allows trusted
-#      publishing to be configured for a package that already exists).
+#      publishing to be configured for a package that already exists). For @ashkarhq/cli and its
+#      platform packages it uses the binaries from the latest successful CI run on main.
 #   4. Trusts .github/workflows/release.yml in CymbolTech/ashkar-sdk to publish every package.
 #   5. Can make the GitHub repo public (npm provenance requires a public repo).
 #   6. Can push release tags for packages whose local version is newer than npm's.
@@ -87,6 +88,12 @@ for tool in gh git; do
   command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 1; }
 done
 
+# @ashkarhq/cli and the platform packages it installs; released by a cli@<version> tag.
+CLI_DIR="packages/cli"
+CLI_PLATFORMS=(linux-x64 linux-arm64 darwin-x64 darwin-arm64 win32-x64)
+CLI_NAMES=("@ashkarhq/cli")
+for platform in "${CLI_PLATFORMS[@]}"; do CLI_NAMES+=("@ashkarhq/cli-$platform"); done
+
 pkg_name() { node -p "require('./$1/package.json').name"; }
 pkg_version() { node -p "require('./$1/package.json').version"; }
 npm_version() { npm_ view "$1" version 2>/dev/null || true; } # empty when never published
@@ -168,11 +175,40 @@ else
   fi
 fi
 
+# The CLI's packages are built from binaries CI made, so they are published from those.
+cli_missing=()
+for name in "${CLI_NAMES[@]}"; do
+  if [ -z "$(npm_version "$name")" ]; then cli_missing+=("$name"); fi
+done
+if [ "${#cli_missing[@]}" -gt 0 ]; then
+  info "Never published: ${cli_missing[*]} ($(pkg_version "$CLI_DIR"))"
+  if confirm "Publish the CLI packages now, from the binaries of the latest CI run on main?" \
+    "$OPT_PUBLISH_FIRST" "--publish-first"; then
+    run_id="$(gh run list --repo "$REPO" --workflow ci.yml --branch main --status success \
+      --limit 1 --json databaseId --jq '.[0].databaseId')"
+    [ -n "$run_id" ] || { echo "  No successful CI run on main to take binaries from."; exit 1; }
+    work="$(mktemp -d)"
+    gh run download "$run_id" --repo "$REPO" --pattern 'cli-*' --dir "$work/binaries"
+    node "$CLI_DIR/scripts/assemble.mjs" "$work/binaries" "$work/npm"
+    for dir in "${CLI_PLATFORMS[@]}" cli; do
+      name="$(node -p "require(process.argv[1]).name" "$work/npm/$dir/package.json")"
+      if [ -n "$(npm_version "$name")" ]; then continue; fi
+      (cd "$work/npm/$dir" && npm_ publish --access=public)
+      info "Published $name from CI run $run_id"
+    done
+    rm -rf "$work"
+  fi
+fi
+
 # ------------------------------------------------- 4. trusted publishing
 bold "4. Trust $REPO/.github/workflows/$WORKFLOW to publish"
+trust_names=()
 for entry in "${PACKAGES[@]}"; do
   IFS='|' read -r _ dir _ <<<"$entry"
-  name="$(pkg_name "$dir")"
+  trust_names+=("$(pkg_name "$dir")")
+done
+trust_names+=("${CLI_NAMES[@]}")
+for name in "${trust_names[@]}"; do
   if [ -z "$(npm_version "$name")" ]; then
     info "$name: not on npm yet, skipped"
     continue
@@ -212,6 +248,13 @@ for entry in "${PACKAGES[@]}"; do
     tags+=("$short@$local_v")
   fi
 done
+cli_local="$(pkg_version "$CLI_DIR")"
+cli_remote="$(npm_version "@ashkarhq/cli")"
+if [ -n "$cli_remote" ] && [ "$cli_remote" != "$cli_local" ] &&
+  [ "$(printf '%s\n%s\n' "$cli_remote" "$cli_local" | sort -V | tail -1)" = "$cli_local" ]; then
+  info "@ashkarhq/cli: npm $cli_remote -> local $cli_local"
+  tags+=("cli@$cli_local")
+fi
 if [ "${#tags[@]}" -eq 0 ]; then
   info "Nothing to release."
 elif [ "$(gh repo view "$REPO" --json visibility --jq .visibility)" != "PUBLIC" ]; then
