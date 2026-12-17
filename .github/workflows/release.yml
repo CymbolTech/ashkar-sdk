@@ -1,0 +1,79 @@
+name: Release npm package
+
+# Push a tag named <short-name>@<version>, e.g. browser@0.1.2.
+on:
+  push:
+    tags:
+      - "browser@*"
+      - "react@*"
+      - "vue@*"
+      - "nextjs@*"
+      - "node@*"
+      - "express@*"
+      - "nestjs@*"
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and provenance
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve package from tag
+        id: pkg
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          short="${TAG%@*}"
+          version="${TAG##*@}"
+          case "$short" in
+            browser) dir=packages/browser-sdk; project=browser-sdk ;;
+            react)   dir=packages/react;       project=react-sdk ;;
+            vue)     dir=packages/vue;         project=vue-sdk ;;
+            nextjs)  dir=packages/nextjs-sdk;  project=nextjs-sdk ;;
+            node)    dir=packages/node-sdk;    project=node-sdk ;;
+            express) dir=packages/express-sdk; project=express-sdk ;;
+            nestjs)  dir=packages/nestjs-sdk;  project=nestjs-sdk ;;
+            *) echo "::error::Unknown package short name '$short'"; exit 1 ;;
+          esac
+          manifest_version="$(node -p "require('./$dir/package.json').version")"
+          if [ "$manifest_version" != "$version" ]; then
+            echo "::error::Tag version $version does not match $dir/package.json version $manifest_version"
+            exit 1
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "project=$project" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Require the tagged commit to be on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+      - run: npm ci
+
+      - name: Verify package
+        run: npx nx run-many --target=lint,typecheck,test,build --projects=${{ steps.pkg.outputs.project }}
+
+      - name: Publish
+        working-directory: ${{ steps.pkg.outputs.dir }}
+        run: |
+          case "${{ steps.pkg.outputs.version }}" in
+            *-*) npm publish --provenance --access public --tag next ;;
+            *)   npm publish --provenance --access public ;;
+          esac

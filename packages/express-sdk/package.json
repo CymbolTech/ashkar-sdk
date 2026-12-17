@@ -1,0 +1,41 @@
+{
+  "name": "@ashkarhq/express",
+  "version": "0.1.0",
+  "description": "Express integration for the Ashkar Node SDK",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/express-sdk"
+  },
+  "homepage": "https://github.com/CymbolTech/ashkar-sdk/tree/main/packages/express-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/CymbolTech/ashkar-sdk/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@ashkarhq/node": "0.1.0",
+    "express": ">=4"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@ashkarhq/node": "0.1.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}

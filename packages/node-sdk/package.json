@@ -1,0 +1,46 @@
+{
+  "name": "@ashkarhq/node",
+  "version": "0.1.0",
+  "description": "Server-side Node.js SDK for Ashkar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/node-sdk"
+  },
+  "homepage": "https://github.com/CymbolTech/ashkar-sdk/tree/main/packages/node-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/CymbolTech/ashkar-sdk/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}

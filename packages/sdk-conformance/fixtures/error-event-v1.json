@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "eventId": "9c639ebb-6b11-4a49-8ba3-dda1aa10f947",
+  "timestamp": 1789485300000,
+  "level": "error",
+  "platform": "python",
+  "environment": "production",
+  "release": "checkout@2026.09.15",
+  "fingerprint": null,
+  "message": "payment authorization failed",
+  "exception": {
+    "kind": "PaymentGatewayError",
+    "value": "upstream timed out",
+    "module": "checkout.payments",
+    "threadId": "worker-7",
+    "mechanism": "fastapi",
+    "handled": false,
+    "stacktrace": {
+      "frames": [
+        {
+          "filename": "/srv/checkout/payments.py",
+          "function": "authorize",
+          "lineno": 84,
+          "colno": null,
+          "source": "raise PaymentGatewayError(message)",
+          "symbolicated": false,
+          "sourceMapId": null,
+          "generatedFilename": null,
+          "generatedFunction": null,
+          "generatedLineno": null,
+          "generatedColno": null,
+          "module": "checkout.payments",
+          "package": "checkout",
+          "inApp": true,
+          "native": false,
+          "vars": {
+            "provider": "redacted"
+          }
+        }
+      ]
+    }
+  },
+  "tags": {
+    "region": "ir-thr"
+  },
+  "contexts": {
+    "runtime": {
+      "name": "CPython",
+      "version": "3.14.0"
+    }
+  },
+  "breadcrumbs": [],
+  "session": null,
+  "trace": {
+    "traceId": "4c3ce917745d4a7384e8bb3f964f681d",
+    "spanId": "00f067aa0ba902b7",
+    "parentSpanId": null
+  },
+  "featureFlags": {},
+  "user": {
+    "id": "customer-42",
+    "username": null,
+    "email": null,
+    "ipAddress": null
+  },
+  "request": {
+    "url": "https://shop.example.com/api/checkout",
+    "method": "POST",
+    "statusCode": 500,
+    "queryString": "cart=42",
+    "headers": {
+      "accept": "application/json"
+    },
+    "route": "/api/checkout",
+    "clientIp": "8.8.8.8"
+  }
+}

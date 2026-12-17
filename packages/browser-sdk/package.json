@@ -1,0 +1,49 @@
+{
+  "name": "@ashkarhq/browser",
+  "version": "0.1.1",
+  "description": "Privacy-first browser monitoring SDK for Ashkar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/browser-sdk"
+  },
+  "homepage": "https://github.com/CymbolTech/ashkar-sdk/tree/main/packages/browser-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/CymbolTech/ashkar-sdk/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@rrweb/record": "^2.1.4"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

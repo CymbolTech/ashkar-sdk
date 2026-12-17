@@ -1,0 +1,60 @@
+{
+  "name": "@ashkarhq/nextjs",
+  "version": "0.1.0",
+  "description": "Next.js client and server integration for Ashkar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/nextjs-sdk"
+  },
+  "homepage": "https://github.com/CymbolTech/ashkar-sdk/tree/main/packages/nextjs-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/CymbolTech/ashkar-sdk/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@ashkarhq/browser": "0.1.1",
+    "@ashkarhq/node": "0.1.0",
+    "next": ">=13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@ashkarhq/browser": "0.1.1",
+    "@ashkarhq/node": "0.1.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  },
+  "exports": {
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js",
+      "default": "./dist/client.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
+    },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  }
+}

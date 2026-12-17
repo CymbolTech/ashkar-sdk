@@ -1,0 +1,23 @@
+node_modules/
+dist/
+build/
+coverage/
+.nx/
+*.tsbuildinfo
+*.log
+.DS_Store
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Kotlin / Gradle
+.gradle/
+.kotlin/
+
+# Claude Code settings are local only and must never be committed or pushed.
+.claude/

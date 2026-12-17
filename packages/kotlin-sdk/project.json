@@ -1,0 +1,25 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "kotlin-sdk",
+  "projectType": "library",
+  "sourceRoot": "packages/kotlin-sdk/src/main/kotlin",
+  "tags": ["scope:sdk", "type:library"],
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": { "command": "./gradlew assemble", "cwd": "{projectRoot}" }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": { "command": "./gradlew compileKotlin compileTestKotlin", "cwd": "{projectRoot}" }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": { "command": "./gradlew check", "cwd": "{projectRoot}" }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": { "command": "./gradlew test", "cwd": "{projectRoot}" }
+    }
+  }
+}

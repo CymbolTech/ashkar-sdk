@@ -1,0 +1,42 @@
+{
+  "name": "@ashkarhq/nestjs",
+  "version": "0.1.0",
+  "description": "NestJS integration for the Ashkar Node SDK",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CymbolTech/ashkar-sdk.git",
+    "directory": "packages/nestjs-sdk"
+  },
+  "homepage": "https://github.com/CymbolTech/ashkar-sdk/tree/main/packages/nestjs-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/CymbolTech/ashkar-sdk/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@ashkarhq/node": "0.1.0",
+    "@nestjs/common": ">=9",
+    "@nestjs/core": ">=9"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@ashkarhq/node": "0.1.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}
