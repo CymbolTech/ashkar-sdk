@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # One-time npm setup for the @ashkarhq packages. Safe to re-run: every step checks first.
 #
-#   1. Logs in to npmjs.com (opens your browser).
-#   2. Shows the email npm publishes on your packages and offers to change it.
+#   1. Logs in to npmjs.com as an account that can publish @ashkarhq (opens your browser).
+#   2. Shows the email npm publishes on your packages and can change it.
 #   3. Publishes packages that have never been on npm (npm only allows trusted
 #      publishing to be configured for a package that already exists).
 #   4. Trusts .github/workflows/release.yml in CymbolTech/ashkar-sdk to publish every package.
-#   5. Offers to make the GitHub repo public (npm provenance requires a public repo).
-#   6. Offers to push release tags for packages whose local version is newer than npm's.
+#   5. Can make the GitHub repo public (npm provenance requires a public repo).
+#   6. Can push release tags for packages whose local version is newer than npm's.
 #
-# Run from anywhere:  bash scripts/setup-npm-publishing.sh
+# Usage:
+#   bash scripts/setup-npm-publishing.sh [options]
+#
+# In a normal terminal the script asks before each change. Without a terminal (for example when
+# started from Claude Code with "!"), it only does the steps you pass as flags:
+#   --email=ADDRESS    change the public email on your npm account
+#   --publish-first    publish packages that are not on npm yet
+#   --make-public      make CymbolTech/ashkar-sdk public
+#   --release          push release tags for packages newer than npm
+#   --all              --publish-first --make-public --release
+# Step 4 (trusted publishing) always runs; it changes nothing that is already set up.
 set -euo pipefail
 
 REPO="CymbolTech/ashkar-sdk"
@@ -30,15 +40,38 @@ PACKAGES=(
   "nextjs|packages/nextjs-sdk|nextjs-sdk"
 )
 
+OPT_EMAIL="" OPT_PUBLISH_FIRST="" OPT_MAKE_PUBLIC="" OPT_RELEASE=""
+for arg in "$@"; do
+  case "$arg" in
+    --email=*) OPT_EMAIL="${arg#--email=}" ;;
+    --publish-first) OPT_PUBLISH_FIRST=yes ;;
+    --make-public) OPT_MAKE_PUBLIC=yes ;;
+    --release) OPT_RELEASE=yes ;;
+    --all) OPT_PUBLISH_FIRST=yes OPT_MAKE_PUBLIC=yes OPT_RELEASE=yes ;;
+    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $arg (see --help)"; exit 2 ;;
+  esac
+done
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 info() { printf '  %s\n' "$*"; }
-ask() { # ask "question" -> returns 0 for yes
-  local reply
-  read -r -p "  $1 [y/N] " reply
-  [[ "$reply" =~ ^[Yy]$ ]]
+INTERACTIVE=no
+[ -t 0 ] && INTERACTIVE=yes
+
+# confirm "question" "flag value" "flag name" -> 0 to go ahead
+confirm() {
+  if [ -n "$2" ]; then return 0; fi
+  if [ "$INTERACTIVE" = yes ]; then
+    local reply
+    read -r -p "  $1 [y/N] " reply
+    [[ "$reply" =~ ^[Yy]$ ]]
+    return
+  fi
+  info "Skipped: no terminal to ask in. Re-run with $3 to do this step."
+  return 1
 }
 
 bold "Preparing Node $NODE_VERSION and npm $NPM_VERSION"
@@ -46,47 +79,72 @@ export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
 source "$NVM_DIR/nvm.sh"
 nvm use "$NODE_VERSION" >/dev/null || nvm install "$NODE_VERSION"
-npm_() { npx -y --registry="$REGISTRY" "npm@$NPM_VERSION" --registry="$REGISTRY" "$@"; }
+export npm_config_registry="$REGISTRY"
+# npm 12.2.3 only parses `trust` correctly when every option uses the --flag=value form.
+npm_() { npx -y "npm@$NPM_VERSION" "$@"; }
 info "node $(node -v), npm $(npm_ --version 2>/dev/null)"
-
 for tool in gh git; do
   command -v "$tool" >/dev/null || { echo "Missing $tool"; exit 1; }
 done
 
+pkg_name() { node -p "require('./$1/package.json').name"; }
+pkg_version() { node -p "require('./$1/package.json').version"; }
+npm_version() { npm_ view "$1" version 2>/dev/null || true; } # empty when never published
+
 # ---------------------------------------------------------------- 1. login
 bold "1. npm login"
-if user="$(npm_ whoami 2>/dev/null)"; then
+# The account that may publish is whoever already has write access to an existing package.
+publisher=""
+for entry in "${PACKAGES[@]}"; do
+  IFS='|' read -r _ dir _ <<<"$entry"
+  name="$(pkg_name "$dir")"
+  if [ -n "$(npm_version "$name")" ]; then
+    publisher="$(npm_ view "$name" maintainers --json 2>/dev/null |
+      node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s||"[]");const a=Array.isArray(m)?m:[m];console.log(a.map(x=>typeof x==="string"?x.split(" ")[0]:x.name).join(" "))})')"
+    break
+  fi
+done
+[ -n "$publisher" ] && info "Accounts that can publish @ashkarhq today: $publisher"
+
+user="$(npm_ whoami 2>/dev/null || true)"
+if [ -n "$user" ] && { [ -z "$publisher" ] || [[ " $publisher " == *" $user "* ]]; }; then
   info "Logged in as $user"
 else
-  info "Opening npmjs.com in your browser to log in..."
+  if [ -n "$user" ]; then
+    info "npm on this machine is logged in as $user, which cannot publish @ashkarhq. Logging out."
+    npm_ logout >/dev/null 2>&1 || true
+  fi
+  info "Log in in your browser${publisher:+ as one of: $publisher}"
   npm_ login --auth-type=web
   user="$(npm_ whoami)"
+  if [ -n "$publisher" ] && [[ " $publisher " != *" $user "* ]]; then
+    echo "  Logged in as $user, which still cannot publish @ashkarhq. Stopping."
+    exit 1
+  fi
   info "Logged in as $user"
 fi
 
 # ---------------------------------------------------------------- 2. email
 bold "2. Public email on your npm account"
 info "npm shows this address on every package you publish."
-current_email="$(npm_ profile get email 2>/dev/null || echo unknown)"
-info "Current: $current_email"
-if ask "Change it (e.g. to a dev@ashkarhq.ir address)?"; then
-  read -r -p "  New email: " new_email
-  npm_ profile set email "$new_email"
-  info "Updated. npm will send a verification mail to the new address."
+info "Current: $(npm_ profile get email 2>/dev/null || echo unknown)"
+new_email="$OPT_EMAIL"
+if [ -z "$new_email" ] && [ "$INTERACTIVE" = yes ]; then
+  read -r -p "  New email (Enter to keep the current one): " new_email
+elif [ -z "$new_email" ]; then
+  info "To change it, re-run with --email=dev@ashkarhq.ir (or another project address)."
 fi
-
-# ------------------------------------------------- helpers for package state
-pkg_name() { node -p "require('./$1/package.json').name"; }
-pkg_version() { node -p "require('./$1/package.json').version"; }
-npm_version() { npm_ view "$1" version 2>/dev/null || true; } # empty when never published
+if [ -n "$new_email" ]; then
+  npm_ profile set email "$new_email"
+  info "Updated. npm sends a verification mail to the new address."
+fi
 
 # ------------------------------------------------- 3. first publish
 bold "3. First publish for packages that are not on npm yet"
 first=()
 for entry in "${PACKAGES[@]}"; do
-  IFS='|' read -r short dir project <<<"$entry"
-  name="$(pkg_name "$dir")"
-  if [ -z "$(npm_version "$name")" ]; then first+=("$entry"); fi
+  IFS='|' read -r _ dir _ <<<"$entry"
+  if [ -z "$(npm_version "$(pkg_name "$dir")")" ]; then first+=("$entry"); fi
 done
 if [ "${#first[@]}" -eq 0 ]; then
   info "All packages already exist on npm."
@@ -97,17 +155,16 @@ else
   done
   info "These are published once from this machine (without provenance);"
   info "every later release goes through GitHub Actions with provenance."
-  if ask "Publish them now?"; then
-    npm ci --registry="$REGISTRY" --no-audit --no-fund
+  if confirm "Publish them now?" "$OPT_PUBLISH_FIRST" "--publish-first"; then
+    npm ci --no-audit --no-fund
     for entry in "${first[@]}"; do
-      IFS='|' read -r short dir project <<<"$entry"
+      IFS='|' read -r _ dir project <<<"$entry"
       info "Building and testing $project..."
-      NX_DAEMON=false npx nx run-many --target=typecheck,test,build --projects="$project" --outputStyle=static >/dev/null
-      (cd "$dir" && npm_ publish --access public)
+      NX_DAEMON=false npx nx run-many --target=typecheck,test,build --projects="$project" \
+        --outputStyle=static >/dev/null
+      (cd "$dir" && npm_ publish --access=public)
       info "Published $(pkg_name "$dir")@$(pkg_version "$dir")"
     done
-  else
-    info "Skipped. Trusted publishing cannot be set up for these until they exist."
   fi
 fi
 
@@ -117,15 +174,15 @@ for entry in "${PACKAGES[@]}"; do
   IFS='|' read -r _ dir _ <<<"$entry"
   name="$(pkg_name "$dir")"
   if [ -z "$(npm_version "$name")" ]; then
-    info "$name: not on npm, skipped"
+    info "$name: not on npm yet, skipped"
     continue
   fi
   if npm_ trust list "$name" 2>/dev/null | grep -q "$REPO"; then
     info "$name: already trusted"
     continue
   fi
-  npm_ trust github "$name" --repository "$REPO" --file "$WORKFLOW" \
-    --environment "$ENVIRONMENT" --allow-publish --yes >/dev/null
+  npm_ trust github "$name" --file="$WORKFLOW" --repository="$REPO" \
+    --environment="$ENVIRONMENT" --allow-publish=true --yes=true >/dev/null
   info "$name: trusted"
 done
 
@@ -135,11 +192,9 @@ visibility="$(gh repo view "$REPO" --json visibility --jq .visibility)"
 info "$REPO is $visibility"
 if [ "$visibility" != "PUBLIC" ]; then
   info "npm provenance only works from a public repository, so releases fail until it is public."
-  if ask "Make $REPO public now? Anyone will be able to read it."; then
+  if confirm "Make $REPO public now? Anyone will be able to read it." "$OPT_MAKE_PUBLIC" "--make-public"; then
     gh repo edit "$REPO" --visibility public --accept-visibility-change-consequences
     info "$REPO is now public."
-  else
-    info "Left private. Re-run this script when you are ready."
   fi
 fi
 
@@ -165,7 +220,7 @@ else
   git fetch -q origin main
   if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
     info "Skipped: local HEAD is not origin/main. Push or pull first."
-  elif ask "Push tags ${tags[*]} to start the release workflow?"; then
+  elif confirm "Push tags ${tags[*]} to start the release workflow?" "$OPT_RELEASE" "--release"; then
     for tag in "${tags[@]}"; do
       git tag "$tag" 2>/dev/null || true
       git push -q origin "$tag"
