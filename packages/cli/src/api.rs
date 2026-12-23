@@ -1,8 +1,8 @@
-use std::path::Path;
+use std::{fmt, future::Future, time::Duration};
 
 use anyhow::{bail, Context, Result};
 use reqwest::{multipart, StatusCode};
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -56,16 +56,60 @@ pub(crate) enum DeviceTokenPoll {
     Authorized { token: String, user: User },
 }
 
-#[derive(Debug, Deserialize)]
+/// Upper bound for one artifact upload request. The client-wide 30 second timeout is too short for
+/// a batch of up to ~32 MiB on a slow CI runner.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+/// Total attempts (first try plus retries) for a request that failed transiently.
+pub(crate) const MAX_ATTEMPTS: u32 = 3;
+
+/// A non-success HTTP response from Ashkar. Kept as a typed error so callers can decide whether a
+/// failure is worth retrying.
+#[derive(Debug)]
+pub(crate) struct ApiStatusError {
+    pub(crate) status: StatusCode,
+    message: String,
+}
+
+impl fmt::Display for ApiStatusError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Ashkar API returned {}: {}", self.status, self.message)
+    }
+}
+
+impl std::error::Error for ApiStatusError {}
+
+/// One entry of a source map check request.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SourceMapProcessing {
-    pub(crate) processed_events: usize,
-    pub(crate) resolved_frames: usize,
+pub(crate) struct SourceMapChecksum<'a> {
+    pub(crate) minified_url: &'a str,
+    /// Lowercase hex SHA-256 of the raw `.map` bytes.
+    pub(crate) checksum: &'a str,
+}
+
+/// Which source maps the server still needs for a release.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct SourceMapCheck {
+    /// `minifiedUrl` values, exactly as sent, that must still be uploaded.
+    pub(crate) missing: Vec<String>,
+    /// Already stored for this release with the same checksum.
+    #[serde(default)]
+    pub(crate) present: usize,
+    /// Copied by the server from an earlier release of the project.
+    #[serde(default)]
+    pub(crate) reused: usize,
+}
+
+/// A source map ready to be sent.
+pub(crate) struct SourceMapFile {
+    pub(crate) minified_url: String,
+    pub(crate) file_name: String,
+    pub(crate) bytes: Vec<u8>,
 }
 
 #[derive(Debug, Deserialize)]
-pub(crate) struct SourceMapUpload {
-    pub(crate) processing: SourceMapProcessing,
+struct SourceMapBatchResponse {
+    uploaded: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,31 +272,77 @@ impl ApiClient {
         Ok(decode::<ProjectResponse>(response.send().await?).await?.project)
     }
 
+    /// Asks which source maps of a release still need uploading. Returns `None` when the server
+    /// predates the check endpoint (404/405), in which case every map has to be uploaded.
+    pub(crate) async fn check_source_maps(
+        &self,
+        project_id: Uuid,
+        release: &str,
+        artifacts: &[SourceMapChecksum<'_>],
+    ) -> Result<Option<SourceMapCheck>> {
+        let response = self
+            .authorized(
+                self.http
+                    .post(self.url(&format!("/api/v1/projects/{project_id}/source-maps/check")))
+                    .json(&json!({ "release": release, "artifacts": artifacts })),
+            )?
+            .send()
+            .await?;
+        if is_unsupported_endpoint(response.status()) {
+            return Ok(None);
+        }
+        decode(response).await.map(Some)
+    }
+
+    /// Uploads several source maps in one atomic request and returns how many the server stored.
+    /// Returns `None` when the server predates the batch endpoint (404/405).
+    pub(crate) async fn upload_source_map_batch(
+        &self,
+        project_id: Uuid,
+        release: &str,
+        files: Vec<SourceMapFile>,
+    ) -> Result<Option<usize>> {
+        // The server pairs the i-th `minifiedUrl` field with the i-th `file` part, so each URL is
+        // written immediately before its file. `multipart::Form` keeps insertion order.
+        let mut form = multipart::Form::new().text("release", release.to_owned());
+        for SourceMapFile { minified_url, file_name, bytes } in files {
+            form =
+                form.text("minifiedUrl", minified_url).part("file", file_part(file_name, bytes)?);
+        }
+        let response = self
+            .authorized(
+                self.http
+                    .post(self.url(&format!("/api/v1/projects/{project_id}/source-maps/batch")))
+                    .timeout(UPLOAD_TIMEOUT)
+                    .multipart(form),
+            )?
+            .send()
+            .await?;
+        if is_unsupported_endpoint(response.status()) {
+            return Ok(None);
+        }
+        Ok(Some(decode::<SourceMapBatchResponse>(response).await?.uploaded))
+    }
+
+    /// Uploads one source map through the single-file endpoint every Ashkar server supports.
     pub(crate) async fn upload_source_map(
         &self,
         project_id: Uuid,
         release: &str,
-        minified_url: &str,
-        file_path: &Path,
-        bytes: Vec<u8>,
-    ) -> Result<SourceMapUpload> {
-        let file_name = file_path
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or("source-map.json")
-            .to_owned();
-        let file =
-            multipart::Part::bytes(bytes).file_name(file_name).mime_str("application/json")?;
+        file: SourceMapFile,
+    ) -> Result<()> {
+        let SourceMapFile { minified_url, file_name, bytes } = file;
         let form = multipart::Form::new()
             .text("release", release.to_owned())
-            .text("minifiedUrl", minified_url.to_owned())
-            .part("file", file);
+            .text("minifiedUrl", minified_url)
+            .part("file", file_part(file_name, bytes)?);
         let response = self.authorized(
             self.http
                 .post(self.url(&format!("/api/v1/projects/{project_id}/source-maps")))
+                .timeout(UPLOAD_TIMEOUT)
                 .multipart(form),
         )?;
-        decode(response.send().await?).await
+        decode::<serde_json::Value>(response.send().await?).await.map(|_| ())
     }
 
     pub(crate) async fn create_release(
@@ -391,7 +481,65 @@ async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
         .message
         .or(error.error)
         .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
-    bail!("Ashkar API returned {status}: {message}")
+    Err(ApiStatusError { status, message }.into())
+}
+
+fn file_part(file_name: String, bytes: Vec<u8>) -> Result<multipart::Part> {
+    Ok(multipart::Part::bytes(bytes).file_name(file_name).mime_str("application/json")?)
+}
+
+/// Older self-hosted servers answer 404 or 405 for endpoints they do not have.
+fn is_unsupported_endpoint(status: StatusCode) -> bool {
+    matches!(status, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED)
+}
+
+/// Runs `operation` up to [`MAX_ATTEMPTS`] times, waiting 2 s and then 4 s between attempts, as long
+/// as the failure is transient (see [`is_retryable`]). `label` names the request in CI logs.
+pub(crate) async fn with_retries<T, F, Fut>(label: &str, mut operation: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut attempt = 1;
+    loop {
+        match operation().await {
+            Ok(value) => return Ok(value),
+            Err(error) if attempt < MAX_ATTEMPTS && is_retryable(&error) => {
+                let delay = retry_delay(attempt);
+                let reason: String = format!("{error:#}").chars().take(200).collect();
+                eprintln!(
+                    "  ! {label} failed ({reason}); retrying in {}s (attempt {}/{MAX_ATTEMPTS})",
+                    delay.as_secs(),
+                    attempt + 1
+                );
+                tokio::time::sleep(delay).await;
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn retry_delay(attempt: u32) -> Duration {
+    Duration::from_secs(2u64.saturating_pow(attempt))
+}
+
+/// Connection failures, timeouts, 429 and 5xx are worth another attempt. Any other 4xx means the
+/// request itself is wrong (bad token, missing scope, invalid map) and retrying cannot help.
+pub(crate) fn is_retryable(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        if let Some(api) = cause.downcast_ref::<ApiStatusError>() {
+            return is_retryable_status(api.status);
+        }
+        if let Some(http) = cause.downcast_ref::<reqwest::Error>() {
+            return http.is_connect() || http.is_timeout() || http.is_request() || http.is_body();
+        }
+        false
+    })
+}
+
+fn is_retryable_status(status: StatusCode) -> bool {
+    status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
 }
 
 fn now_millis() -> i64 {
@@ -399,4 +547,71 @@ fn now_millis() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+
+    use super::{is_retryable, retry_delay, ApiStatusError};
+
+    fn status_error(status: StatusCode) -> anyhow::Error {
+        ApiStatusError { status, message: "test".to_owned() }.into()
+    }
+
+    #[test]
+    fn retries_rate_limits_and_server_errors_only() {
+        for status in [
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            assert!(is_retryable(&status_error(status)), "{status} should be retried");
+        }
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ] {
+            assert!(!is_retryable(&status_error(status)), "{status} must not be retried");
+        }
+    }
+
+    #[test]
+    fn looks_through_added_context() {
+        let error = status_error(StatusCode::BAD_GATEWAY).context("batch 2/5");
+        assert!(is_retryable(&error));
+        assert!(!is_retryable(&anyhow::anyhow!("not valid JSON")));
+    }
+
+    #[test]
+    fn keeps_the_existing_error_message() {
+        assert_eq!(
+            status_error(StatusCode::FORBIDDEN).to_string(),
+            "Ashkar API returned 403 Forbidden: test"
+        );
+    }
+
+    #[test]
+    fn backs_off_between_attempts() {
+        assert_eq!(retry_delay(1).as_secs(), 2);
+        assert_eq!(retry_delay(2).as_secs(), 4);
+    }
+
+    #[tokio::test]
+    async fn retries_connection_failures() {
+        // Bind and drop a listener so the port is known to be closed.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let error = reqwest::Client::new()
+            .get(format!("http://127.0.0.1:{port}/"))
+            .send()
+            .await
+            .expect_err("nothing listens on the port");
+        assert!(is_retryable(&anyhow::Error::from(error)));
+    }
 }

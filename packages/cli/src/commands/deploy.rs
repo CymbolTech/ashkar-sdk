@@ -61,6 +61,7 @@ pub(crate) async fn run(api: &ApiClient, options: Options<'_>) -> Result<()> {
             &metadata.name,
             options.url_prefix,
             false,
+            source_maps::DEFAULT_CONCURRENCY,
         )
         .await
         .with_context(|| {

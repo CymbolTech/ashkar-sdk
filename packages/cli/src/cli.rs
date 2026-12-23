@@ -164,8 +164,12 @@ enum SourceMapsCommand {
         /// Prefix prepended to the generated file's path relative to the build directory.
         #[arg(long, default_value = "/")]
         url_prefix: String,
+        /// List the maps and their URLs without contacting Ashkar.
         #[arg(long)]
         dry_run: bool,
+        /// Upload requests to run at the same time (1-16).
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u8).range(1..=16))]
+        concurrency: u8,
     },
 }
 
@@ -340,11 +344,26 @@ pub(crate) async fn run() -> Result<()> {
             }
         },
         Command::Sourcemaps(args) => match args.command {
-            SourceMapsCommand::Upload { path, release, project, url_prefix, dry_run } => {
+            SourceMapsCommand::Upload {
+                path,
+                release,
+                project,
+                url_prefix,
+                dry_run,
+                concurrency,
+            } => {
                 let release = commands::releases::release_name(release.as_deref())?;
-                commands::source_maps::upload(&api, &path, project, &release, &url_prefix, dry_run)
-                    .await
-                    .map(|_| ())
+                commands::source_maps::upload(
+                    &api,
+                    &path,
+                    project,
+                    &release,
+                    &url_prefix,
+                    dry_run,
+                    usize::from(concurrency),
+                )
+                .await
+                .map(|_| ())
             }
         },
         Command::Releases(args) => match args.command {

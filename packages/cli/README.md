@@ -109,13 +109,53 @@ For pipelines that build and upload in different jobs:
 export ASHKAR_RELEASE="web@1.4.0+$(git rev-parse --short HEAD)"
 npx @ashkarhq/cli releases create
 VITE_ASHKAR_RELEASE="$ASHKAR_RELEASE" npm run build
-npx @ashkarhq/cli sourcemaps upload dist --url-prefix /
+npx @ashkarhq/cli sourcemaps upload dist --url-prefix / --concurrency 4
 npx @ashkarhq/cli releases finalize
 ```
 
 `--url-prefix` is the path the browser loads the files from. If your assets are served from a CDN,
 pass the full address, such as `--url-prefix https://cdn.example.com/static`, so it matches the
 stack frames.
+
+## How Source Map upload works
+
+`deploy` and `sourcemaps upload` send Source Maps in three steps:
+
+1. Find every `.map` file under the build directory, check that it is a Source Map v3 file of at
+   most 20 MB, and compute its SHA-256 checksum.
+2. Send the list of URLs and checksums to Ashkar, which answers with the maps it still needs. Maps
+   it already stores for the release are skipped. Maps identical to one from an earlier release of
+   the project are copied on the server. Chunks that did not change between builds are not
+   uploaded again.
+3. Upload the remaining maps in batches of up to 100 files (about 32 MiB each), 4 requests at a
+   time. Change the number of parallel requests with `sourcemaps upload --concurrency <N>` (1 to
+   16). `deploy` always uses 4.
+
+A request that fails with a network error, a timeout, a 429 or a 5xx response is tried up to three
+times in total. Any other error stops the upload and the command exits non-zero.
+
+The log has one summary line and one line per batch:
+
+```text
+Checking 812 source map(s) for release web@1.4.0+abc1234
+812 found · 640 already present · 90 reused · 82 to upload
+Uploading 82 map(s) in 1 batch(es), 4 at a time
+  ✓ batch 1/1 · 82 map(s) · 9.6 MiB
+
+✓ Uploaded 82 source map(s) for web@1.4.0+abc1234
+Ashkar re-symbolicates existing events for this release in the background.
+```
+
+Errors that arrived before the upload are re-symbolicated by Ashkar in the background, so their
+stack traces update shortly after the command ends.
+
+- `--dry-run` lists each map and the URL it will be stored under, without contacting Ashkar.
+- `--delete-after-upload` removes every `.map` file that was found, including the ones Ashkar
+  already had.
+- If two maps resolve to the same URL, the CLI uploads the last one in path order and prints a
+  warning.
+- Self-hosted Ashkar servers older than this feature still work. The CLI then uploads every map
+  through the single-file endpoint, still `--concurrency` requests at a time.
 
 ## Settings
 
