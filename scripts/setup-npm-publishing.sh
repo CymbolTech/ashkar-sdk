@@ -213,14 +213,30 @@ for name in "${trust_names[@]}"; do
     info "$name: not on npm yet, skipped"
     continue
   fi
-  if npm_ trust list "$name" 2>/dev/null | grep -q "$REPO"; then
-    info "$name: already trusted"
+  # `npm trust list` needs two-factor, so check without it: only a trusted workflow can publish a
+  # version with a provenance attestation, so one on the latest version means trust is in place.
+  if [ -n "$(npm_ view "$name" dist.attestations.provenance.predicateType 2>/dev/null)" ]; then
+    info "$name: already trusted (latest version published by CI)"
     continue
   fi
-  # Not silenced: npm may ask you to approve the change in your browser (two-factor).
-  npm_ trust github "$name" --file="$WORKFLOW" --repository="$REPO" \
-    --environment="$ENVIRONMENT" --allow-publish=true --yes=true
-  info "$name: trusted"
+  # Not silenced: npm may ask you to approve the change in your browser (two-factor). stderr is
+  # copied to a file so an "already exists" conflict (E409) counts as trusted, not as a failure.
+  # stdout stays on the terminal (fd 3); only stderr goes through tee. pipefail keeps npm's status.
+  trust_log="$(mktemp)"
+  trust_status=0
+  { npm_ trust github "$name" --file="$WORKFLOW" --repository="$REPO" \
+    --environment="$ENVIRONMENT" --allow-publish=true --yes=true 2>&1 1>&3 3>&- |
+    tee "$trust_log" >&2; } 3>&1 || trust_status=$?
+  if [ "$trust_status" -eq 0 ]; then
+    info "$name: trusted"
+  elif grep -q "E409" "$trust_log"; then
+    info "$name: already trusted"
+  else
+    rm -f "$trust_log"
+    echo "Could not trust $name; fix the error above and re-run."
+    exit 1
+  fi
+  rm -f "$trust_log"
 done
 
 # ------------------------------------------------- 5. repo visibility

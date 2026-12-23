@@ -128,7 +128,11 @@ jobs:
       - name: Publish the platform packages, then @ashkarhq/cli
         env:
           TAG: ${{ github.ref_name }}
+          # npm logs why a trusted-publishing token exchange failed only at verbose level; without
+          # it a rejected exchange shows up as a bare E404 on the PUT.
+          NPM_CONFIG_LOGLEVEL: verbose
         run: |
+          echo "npm $(npm --version), node $(node --version)"
           case "${TAG#cli@}" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
           for dir in npm-out/linux-x64 npm-out/linux-arm64 npm-out/darwin-x64 npm-out/darwin-arm64 npm-out/win32-x64 npm-out/cli; do
             spec="$(node -p "const p=require('./$dir/package.json'); p.name+'@'+p.version")"
