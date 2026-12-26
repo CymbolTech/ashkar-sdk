@@ -2,7 +2,7 @@ import type { ErrorEvent, StackFrame } from "./types.js";
 
 export const MAX_MESSAGE_LENGTH = 2_000;
 export const ASHKAR_SDK_NAME = "@ashkarhq/browser";
-export const ASHKAR_SDK_VERSION = "0.1.1";
+export const ASHKAR_SDK_VERSION = "0.1.2";
 
 interface UserAgentBrand {
   brand: string;
@@ -143,6 +143,40 @@ export function errorToException(error: Error): ErrorEvent["exception"] {
     value: error.message?.slice(0, MAX_MESSAGE_LENGTH),
     stacktrace: frames.length ? { frames } : undefined,
   };
+}
+
+/**
+ * Request details carried by HTTP client errors. Axios errors keep the request config and the
+ * response, so the event can name the failing request even though its stack only shows axios.
+ * The query string is dropped like everywhere else.
+ */
+export function httpErrorRequest(error: unknown): ErrorEvent["request"] | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const candidate = error as {
+    isAxiosError?: unknown;
+    config?: { url?: unknown; baseURL?: unknown; method?: unknown };
+    response?: { status?: unknown };
+  };
+  if (candidate.isAxiosError !== true || !candidate.config) return undefined;
+  const { url, baseURL, method } = candidate.config;
+  const target = joinRequestUrl(
+    typeof baseURL === "string" ? baseURL : undefined,
+    typeof url === "string" ? url : undefined,
+  );
+  if (!target) return undefined;
+  const status = candidate.response?.status;
+  return {
+    url: safeUrl(target),
+    method: typeof method === "string" && method ? method.toUpperCase() : "GET",
+    statusCode: typeof status === "number" && status > 0 ? status : undefined,
+  };
+}
+
+/** Same rule axios uses: a relative URL is appended to baseURL, an absolute one replaces it. */
+function joinRequestUrl(baseURL: string | undefined, url: string | undefined): string | undefined {
+  if (!baseURL || !url) return url || baseURL;
+  if (/^([a-z][a-z\d+\-.]*:)?\/\//i.test(url)) return url;
+  return `${baseURL.replace(/\/+$/, "")}/${url.replace(/^\/+/, "")}`;
 }
 
 export function formatValue(value: unknown): string {

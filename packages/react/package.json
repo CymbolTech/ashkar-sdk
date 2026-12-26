@@ -37,7 +37,7 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
-    "@ashkarhq/browser": "0.1.1",
+    "@ashkarhq/browser": "0.1.2",
     "react": ">=18"
   },
   "devDependencies": {

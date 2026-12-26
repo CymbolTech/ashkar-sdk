@@ -21,6 +21,7 @@ import {
   browserContext,
   errorToException,
   formatValue,
+  httpErrorRequest,
   MAX_MESSAGE_LENGTH,
   primeBrowserClientHints,
   requestDetails,
@@ -28,6 +29,7 @@ import {
   scrub,
   uuid,
 } from "./utils.js";
+import { instrumentXhr } from "./xhr.js";
 
 const CAPTURED_ERROR = Symbol("ashkar.capturedError");
 type CapturedError = Error & { [CAPTURED_ERROR]?: boolean };
@@ -273,7 +275,7 @@ export class AshkarClient {
       level,
       message: error.message,
       exception: errorToException(error),
-      request,
+      request: request ?? httpErrorRequest(error),
     });
   }
 
@@ -429,99 +431,37 @@ export class AshkarClient {
   }
 
   private installXHR(): void {
-    const originalOpen = XMLHttpRequest.prototype.open;
-    const originalSend = XMLHttpRequest.prototype.send;
-    const requests = new WeakMap<
-      XMLHttpRequest,
-      {
-        url?: string;
-        method?: string;
-        startedAt: number;
-        performance?: { finish: (statusCode?: number, failed?: boolean) => void };
-      }
-    >();
-    // Native XHR callbacks receive their own `this`; retain the client instance explicitly.
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const client = this;
-    XMLHttpRequest.prototype.open = function (
-      this: XMLHttpRequest,
-      method: string,
-      url: string | URL,
-      ...rest: unknown[]
-    ) {
-      const request = requestDetails(url, { method });
-      requests.set(this, { ...request, startedAt: 0 });
-      return (originalOpen as unknown as (...args: unknown[]) => void).call(
-        this,
-        method,
-        url,
-        ...rest,
-      );
-    } as typeof originalOpen;
-    XMLHttpRequest.prototype.send = function (
-      this: XMLHttpRequest,
-      body?: Document | XMLHttpRequestBodyInit | null,
-    ) {
-      const request = requests.get(this);
-      if (request) {
-        request.startedAt = Date.now();
-        const ownRequest = client.isOwnRequest(request.url);
-        const method = request.method ?? "GET";
-        if (!ownRequest && request.url)
-          request.performance = client.performance?.startRequest(method, request.url);
-        if (!ownRequest && client.shouldPropagateTrace(request.url)) {
-          const traceparent = client.performance?.traceparent();
-          if (traceparent) {
-            try {
-              this.setRequestHeader("traceparent", traceparent);
-            } catch {
-              /* Cross-origin policy may reject custom headers. */
-            }
-          }
+    const restore = instrumentXhr(XMLHttpRequest.prototype, {
+      isOwnRequest: (url) => this.isOwnRequest(url),
+      traceparent: (url) =>
+        this.shouldPropagateTrace(url) ? this.performance?.traceparent() : undefined,
+      startTiming: (method, url) => this.performance?.startRequest(method, url),
+      onStart: ({ method, url }) =>
+        this.addBreadcrumb({
+          type: "http",
+          category: "http",
+          message: `${method} ${url ?? "unknown"}`,
+          level: "info",
+          data: { phase: "start", method, url },
+        }),
+      onEnd: ({ method, url, status, durationMs }) => {
+        this.addBreadcrumb({
+          type: "http",
+          category: "http",
+          message: `${method} ${url ?? "unknown"} → ${status || "network error"}`,
+          level: status >= 400 || status === 0 ? "warning" : "info",
+          data: { phase: "end", method, url, status, durationMs },
+        });
+        if (this.options.captureFailedRequests && (status === 0 || status >= 500)) {
+          void this.captureMessageWithRequest(
+            `XHR ${status || "network error"} ${method} ${url ?? "unknown"}`,
+            "error",
+            { url, method, statusCode: status || undefined },
+          );
         }
-        if (!ownRequest)
-          client.addBreadcrumb({
-            type: "http",
-            category: "http",
-            message: `${method} ${request.url ?? "unknown"}`,
-            level: "info",
-            data: { phase: "start", method, url: request.url },
-          });
-        const onLoadEnd = () => {
-          const status = this.status;
-          if (ownRequest) return;
-          request.performance?.finish(status || undefined, status === 0);
-          client.addBreadcrumb({
-            type: "http",
-            category: "http",
-            message: `${method} ${request.url ?? "unknown"} → ${status || "network error"}`,
-            level: status >= 400 || status === 0 ? "warning" : "info",
-            data: {
-              phase: "end",
-              method,
-              url: request.url,
-              status,
-              durationMs: Date.now() - request.startedAt,
-            },
-          });
-          if (client.options.captureFailedRequests && (status === 0 || status >= 500)) {
-            void client.captureMessageWithRequest(
-              `XHR ${status || "network error"} ${request.method ?? "GET"} ${request.url ?? "unknown"}`,
-              "error",
-              { url: request.url, method: request.method, statusCode: status || undefined },
-            );
-          }
-        };
-        this.addEventListener("loadend", onLoadEnd, { once: true });
-      }
-      return (
-        originalSend as unknown as (body?: Document | XMLHttpRequestBodyInit | null) => void
-      ).call(this, body);
-    } as typeof originalSend;
-    this.cleanup.push(() => {
-      XMLHttpRequest.prototype.open = originalOpen;
-      XMLHttpRequest.prototype.send = originalSend;
+      },
     });
+    this.cleanup.push(restore);
   }
 
   private installConsole(): void {
