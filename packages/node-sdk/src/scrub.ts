@@ -20,6 +20,7 @@ export function scrubText(value: string, limit = 4096): string {
 export function scrub(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[Truncated]";
   if (typeof value === "string") return scrubText(value);
+  if (value === undefined) return undefined;
   if (value === null || typeof value === "number" || typeof value === "boolean") return value;
   if (Array.isArray(value)) return value.slice(0, 100).map((item) => scrub(item, depth + 1));
   if (typeof value === "object") {

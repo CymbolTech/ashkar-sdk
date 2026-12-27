@@ -1,6 +1,6 @@
 {
   "name": "@ashkarhq/express",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Express integration for the Ashkar Node SDK",
   "license": "MIT",
   "repository": {
@@ -24,7 +24,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/node": "^0.1.1",
     "express": ">=4"
   },
   "scripts": {
@@ -34,7 +34,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/node": "0.1.1",
     "@types/node": "^22.0.0",
     "typescript": "^7.0.2"
   }

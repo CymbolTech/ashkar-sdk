@@ -9,7 +9,7 @@ import { init } from "@ashkarhq/node";
 
 export const ashkar = init({
   projectKey: process.env.ASHKAR_SERVER_KEY!,
-  endpoint: "https://app.ashkarhq.ir",
+  dsn: "https://app.ashkarhq.ir",
   environment: process.env.NODE_ENV,
 });
 ```

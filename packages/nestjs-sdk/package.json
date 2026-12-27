@@ -1,6 +1,6 @@
 {
   "name": "@ashkarhq/nestjs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "NestJS integration for the Ashkar Node SDK",
   "license": "MIT",
   "repository": {
@@ -24,7 +24,7 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/node": "^0.1.1",
     "@nestjs/common": ">=9",
     "@nestjs/core": ">=9"
   },
@@ -35,7 +35,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/node": "0.1.1",
     "@types/node": "^22.0.0",
     "typescript": "^7.0.2"
   }

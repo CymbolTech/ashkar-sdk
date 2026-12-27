@@ -54,6 +54,8 @@ export interface QueueItem {
 export interface NodeOptions {
   projectKey: string;
   dsn?: string;
+  /** @deprecated Use `dsn`. Kept because earlier docs used this name. */
+  endpoint?: string;
   environment?: string;
   release?: string;
   queuePath?: string;

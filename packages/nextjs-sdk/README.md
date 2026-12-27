@@ -19,3 +19,15 @@ export const POST = withAshkarRoute(ashkar, async () => Response.json({ ok: true
   route: "/api/orders",
 });
 ```
+
+```ts
+// instrumentation.ts — report errors from pages, server components and route handlers
+import { captureRequestError, initNextServer } from "@ashkarhq/nextjs/server";
+import type { NextRequestErrorContext, NextRequestErrorRequest } from "@ashkarhq/nextjs/server";
+const ashkar = initNextServer({ projectKey: process.env.ASHKAR_SERVER_KEY! });
+export const onRequestError = (
+  error: unknown,
+  request: NextRequestErrorRequest,
+  context: NextRequestErrorContext,
+) => captureRequestError(ashkar, error, request, context);
+```

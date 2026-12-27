@@ -22,7 +22,7 @@ export class FetchTransport implements Transport {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "user-agent": "ashkar-node/0.1.0",
+          "user-agent": "ashkar-node/0.1.1",
           "x-ashkar-project-key": this.projectKey,
         },
         body: payload,

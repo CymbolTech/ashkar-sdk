@@ -1,6 +1,6 @@
 {
   "name": "@ashkarhq/nextjs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Next.js client and server integration for Ashkar",
   "license": "MIT",
   "repository": {
@@ -24,8 +24,8 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@ashkarhq/browser": "0.1.2",
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/browser": "^0.1.1",
+    "@ashkarhq/node": "^0.1.1",
     "next": ">=13"
   },
   "scripts": {
@@ -36,7 +36,7 @@
   },
   "devDependencies": {
     "@ashkarhq/browser": "0.1.2",
-    "@ashkarhq/node": "0.1.0",
+    "@ashkarhq/node": "0.1.1",
     "@types/node": "^22.0.0",
     "typescript": "^7.0.2"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@ashkarhq/vue",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Vue integration for the Ashkar browser SDK",
   "license": "MIT",
   "repository": {
@@ -37,7 +37,7 @@
     "prepack": "npm run build"
   },
   "peerDependencies": {
-    "@ashkarhq/browser": "0.1.2",
+    "@ashkarhq/browser": "^0.1.1",
     "vue": ">=3"
   }
 }

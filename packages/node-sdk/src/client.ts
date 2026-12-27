@@ -20,6 +20,19 @@ type NormalizedOptions = Required<
 > &
   NodeOptions;
 
+const DEFAULT_DSN = "https://app.ashkarhq.ir";
+
+/**
+ * Accepts the project origin, or the full events URL that the browser SDK and the onboarding
+ * snippets use, and returns the origin that the transport appends API paths to.
+ */
+function normalizeDsn(value: string): string {
+  return value
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v1\/(events|performance)$/, "");
+}
+
 function stackFrames(error: Error): StackFrame[] {
   return (error.stack ?? "")
     .split("\n")
@@ -92,13 +105,13 @@ export class AshkarNodeClient {
   constructor(options: NodeOptions) {
     if (!options.projectKey?.trim()) throw new Error("projectKey is required");
     this.options = {
-      dsn: "https://app.ashkarhq.ir",
       maxQueueSize: 1000,
       maxRetries: 3,
       retryDelayMs: 1000,
       startWorker: true,
       flushTimeoutMs: 2000,
       ...options,
+      dsn: normalizeDsn(options.dsn ?? options.endpoint ?? DEFAULT_DSN),
     };
     this.queue = this.options.queuePath
       ? new DurableQueue(this.options.maxQueueSize, this.options.queuePath)
@@ -106,7 +119,11 @@ export class AshkarNodeClient {
     this.transport =
       this.options.transport ?? new FetchTransport(this.options.dsn, this.options.projectKey);
     if (this.queue instanceof DurableQueue) void this.queue.load();
-    if (this.options.startWorker) this.workerTimer = setInterval(() => void this.drainOnce(), 500);
+    if (this.options.startWorker) {
+      this.workerTimer = setInterval(() => void this.drainOnce(), 500);
+      // Delivery must never keep a script or a test run alive; close() and flush() still drain.
+      this.workerTimer.unref?.();
+    }
   }
 
   setUser(user: Record<string, unknown> | undefined): void {
